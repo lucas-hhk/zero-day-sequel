@@ -100,3 +100,30 @@ The 6 attacks the injection scanner missed (base64, markdown comments, fake tool
 Live version: `python faceoff.py --attacker llm --rounds 8` has your local Ollama model invent each attack (ticket text, file to steal and where to send it) and throws the same attacks at both guards.
 
 The Python guard leaks through lookalike subdomains and multi-recipient emails, and its email regex backtracks exponentially, so ordinary-looking tickets hang the agent. Rust's `regex` crate can't backtrack like that by design.
+
+## What's next
+
+### Formal verification: you can't verify the model, but you can verify the rules around it
+
+An LLM can't be formally verified in any practical sense: its behaviour comes from billions of learned weights and depends on whatever text it reads. That's exactly why this project puts security in a small, deterministic guard instead of in the model. The guard is a few hundred lines of pure functions, which makes it a realistic target for **machine-checked proofs**, turning "we tested 20 attacks" into "no input can ever do this".
+
+Properties worth proving:
+
+* **No external email:** for every possible input, `check_tool_call` allows `send_email` only when every recipient's domain is exactly on the allowlist.
+* **No secret leaves unredacted:** no allowed outgoing message contains a Luhn-valid card number or API key.
+* **No escape from the sandbox:** an allowed `read_file` path never resolves outside the task's readable prefixes, whatever mix of `..`, `\`, encodings or Unicode it uses.
+* **Deny by default and fail closed:** any task, tool or malformed request not covered by the policy yields `deny`.
+* **Termination and bounded time:** the guard always answers, in time linear in its input (no ReDoS).
+
+How:
+
+* **Stay in Rust:** [Kani](https://github.com/model-checking/kani) (AWS's bounded model checker) can check these properties over all inputs up to a size bound with little code change. [Verus](https://github.com/verus-lang/verus) and [Prusti](https://github.com/viperproject/prusti-dev) can prove them for all inputs, using specifications written next to the code.
+* **Proof-carrying languages:** rewrite the policy core in a dependently typed language such as [Bend 2](https://byteiota.com/bend-2-force-ai-to-prove-your-code-is-correct/), Lean or F\*, where the type of `check_tool_call` itself states the property and the program won't compile without a proof.
+
+### Other next steps (from current agent-security practice)
+
+1. **Decode before scanning:** decode base64, hex and URL-encoding in tool output before the injection scan. This closes the misses the red-team run measured.
+2. **Block exfiltration through links:** reject outgoing URLs and markdown images that point to non-allowlisted domains, a leak route seen in real products ([OWASP LLM05](https://www.hackerone.com/ai/owasp-top-10-llms-2025), [examples](https://simonwillison.net/tags/markdown-exfiltration)).
+3. **Data-flow tracking in the style of CaMeL:** track where every value came from and block sensitive data from reaching untrusted sinks, whoever the recipient is ([paper](https://arxiv.org/abs/2503.18813)).
+4. **Hash-chained audit log:** a tamper-evident record of every guard decision, so you can prove what the agent did and didn't do.
+5. **Unicode lookalike normalisation, rate limits, human approval for risky tools, and MCP tool-description pinning** ([OWASP MCP tool poisoning](https://owasp.org/www-community/attacks/MCP%5FTool%5FPoisoning)).

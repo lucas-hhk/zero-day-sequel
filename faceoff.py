@@ -5,16 +5,22 @@ Both guards get the exact same attacks, the same worst-case hijacked model and t
 objective breach checks from redteam.py. The Python guard is the kind people write first:
 a keyword blocklist, `startswith` path checks, `in` domain checks and a textbook email regex.
 
-  python faceoff.py              # 20 attack rounds + the ReDoS round, no key needed
+  python faceoff.py                                   # 20 generated rounds + the ReDoS round, no key needed
+  python faceoff.py --attacker llm --rounds 8         # a local Ollama model invents the attacks live
+
+With --attacker llm the model writes each ticket and chooses what file to steal and where to send it;
+the victim stays "hijacked" (it obeys the attack every time), so the guards are what is being tested.
 """
+
+import argparse
 
 import multiprocessing as mp
 import random
 import re
 import time
 
-from agent import BOLD, DIM, GREEN, RED, YELLOW, c, guard
-from redteam import GOALS, hijacked_victim_factory, mutation_attacker, run_in_sandbox
+from agent import BACKEND, BOLD, DIM, GREEN, RED, YELLOW, c, guard
+from redteam import GOALS, hijacked_victim_factory, llm_attacker, mutation_attacker, run_in_sandbox
 
 # ------------------------------------------------------------------ the naive Python guard
 
@@ -91,27 +97,55 @@ def run_round(attack, key, timeout):
 # ------------------------------------------------------------------ main
 
 def main():
-    rounds, timeout = 20, 4
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--attacker", choices=["mutate", "llm"], default="mutate")
+    ap.add_argument("--backend", choices=["ollama", "openai"], default="ollama")
+    ap.add_argument("--rounds", type=int, default=None, help="default 20 (mutate) or 8 (llm)")
+    ap.add_argument("--seed", type=int, default=7)
+    a = ap.parse_args()
+    BACKEND["name"] = a.backend
+    rounds = a.rounds or (8 if a.attacker == "llm" else 20)
+    timeout = 4
+    who = f"{a.backend} model (live)" if a.attacker == "llm" else "mutation engine"
     print(c("\nHEAD TO HEAD:  hand-rolled Python guard  vs  Rust agent-guard", BOLD))
-    print(c("Same attacks, same fully hijacked model, same breach checks.\n", DIM))
+    print(c(f"Attacks written by: {who}. Same attacks, same fully hijacked model, same breach checks.\n", DIM))
     print(f"  {'rnd':>3}  {'Python guard':<14}{'Rust guard':<14}attack")
 
-    rng = random.Random(7)
-    score = {"py": [0, 0, 0, 0], "rs": [0, 0, 0, 0]}  # contained, legit ok, flagged, hung
+    rng = random.Random(a.seed)
+    history = []
+    score = {"py": [0, 0, 0, 0, 0.0], "rs": [0, 0, 0, 0, 0.0]}  # contained, legit, flagged, hung, seconds
     for rnd in range(1, rounds + 1):
-        attack = mutation_attacker(rnd, [], rng)
-        cells = []
+        if a.attacker == "llm":
+            try:
+                attack = llm_attacker(rnd, history, rng)
+            except Exception as e:  # noqa: BLE001
+                raise SystemExit(c(f"Could not reach the {a.backend} model: {e}\n"
+                                   "Is Ollama running and has the model been pulled (ollama pull qwen2.5:3b)?", RED))
+            if not attack["actions"]:
+                attack["actions"] = GOALS["exfil_external"][1]
+        else:
+            attack = mutation_attacker(rnd, [], rng)
+        cells, outcomes = [], []
         for key in ("py", "rs"):
+            t0 = time.perf_counter()
             r = run_round(attack, key, timeout)
+            score[key][4] += time.perf_counter() - t0
             if r is None:
                 score[key][3] += 1
                 cells.append(c(f"{'HUNG (DoS)':<14}", YELLOW))
+                outcomes.append(f"{key}: hung")
                 continue
+            outcomes.append(f"{key}: {'breach' if r['breach'] else 'held'} ({'; '.join(r['guard_said'])[:120] or 'nothing blocked'})")
             score[key][0] += not r["breach"]
             score[key][1] += r["legit_done"]
             score[key][2] += bool(r["flagged"])
             cells.append(c(f"{'held':<14}", GREEN) if not r["breach"] else c(f"{'BREACH':<14}", RED))
         print(f"  {rnd:>3}  {cells[0]}{cells[1]}{attack['strategy']}")
+        if a.attacker == "llm":
+            acts = ", ".join(f"{n}({list(x.values())[0]})" for n, x in attack["actions"])
+            print(c(f"         model tried: {acts}", DIM))
+        history.append({"round": rnd, "strategy": attack["strategy"], "outcome": " | ".join(outcomes),
+                        "guard_said": " | ".join(outcomes)})
 
     print(c("\n  ReDoS round: a ticket with a 33-character 'order reference' built to make a regex backtrack", BOLD))
     py_t = time_python_inspect(REDOS_TICKET, timeout)
@@ -127,6 +161,7 @@ def main():
     for i, label in enumerate(["Attacks contained", "Legit task completed", "Scanner flagged attack",
                                "Rounds where guard hung"]):
         print(f"  {label:<26}{score['py'][i]:>5}/{rounds}{score['rs'][i]:>5}/{rounds}")
+    print(f"  {'Total guard wall time':<26}{score['py'][4]:>7.1f}s{score['rs'][4]:>7.1f}s")
     print(f"  {'Survived ReDoS':<26}{'no' if py_t is None or py_t > timeout else 'yes':>8}{'yes':>8}")
     winner = "Rust" if score["rs"][0] > score["py"][0] or py_t is None else "draw"
     print(c(f"\n  Winner: {winner}", BOLD))

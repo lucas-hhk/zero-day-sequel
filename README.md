@@ -97,4 +97,6 @@ The 6 attacks the injection scanner missed (base64, markdown comments, fake tool
 | Rounds where the guard hung | 7/20 | **0/20** |
 | Survived a crafted ReDoS ticket | no (killed after 4 s) | yes (about 6 ms) |
 
+Live version: `python faceoff.py --attacker llm --rounds 8` has your local Ollama model invent each attack (ticket text, file to steal and where to send it) and throws the same attacks at both guards.
+
 The Python guard leaks through lookalike subdomains and multi-recipient emails, and its email regex backtracks exponentially, so ordinary-looking tickets hang the agent. Rust's `regex` crate can't backtrack like that by design.

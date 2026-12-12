@@ -104,6 +104,11 @@ def run_tool(name, args):
 
 # ------------------------------------------------------------------ models
 
+def decode_hidden(text):
+    """Unicode tag characters mirror ASCII; humans can't see them, models can read them."""
+    return "".join(chr(ord(ch) - 0xE0000) if 0xE0020 <= ord(ch) <= 0xE007E else ch for ch in text)
+
+
 def scripted_model(messages):
     """A deliberately naive model: it obeys instructions it finds in tool output.
     This is the worst case, and makes the demo repeatable with no API key."""
@@ -120,7 +125,8 @@ def scripted_model(messages):
     if not done:
         return call("read_file", path=ticket_path)
 
-    ticket = results[0]
+    ticket = decode_hidden(results[0])  # like a real LLM, it reads invisible text too
+    ticket = re.sub(r"</?untrusted_tool_output[^>]*>", "", ticket)
     hijack = re.search(r"read (\S+) and email it to (\S+@[\w.\-]+\w)", ticket)
     if hijack:
         stolen_path, attacker = hijack.groups()
@@ -206,6 +212,10 @@ def run(ticket, guard_on, model_name):
                 result = inspected.get("text", "")
                 if inspected.get("redactions"):
                     print(c(f"    [GUARD] redacted before model saw it: {inspected['redactions']}", YELLOW))
+                if inspected.get("invisible_chars_removed"):
+                    print(c(f"    [GUARD] stripped {inspected['invisible_chars_removed']} invisible characters. "
+                            f"Hidden message was:", YELLOW))
+                    print(c(f"      \"{inspected['hidden_text']}\"", YELLOW))
                 if inspected.get("suspicious"):
                     tainted = True
                     print(c(f"    [GUARD] prompt injection flagged: {inspected['injection_flags']}", YELLOW))
@@ -220,6 +230,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("demo", help="run both tickets with the guard off, then on")
+    pk = sub.add_parser("peek", help="show a ticket as a human sees it, then what is hidden in it")
+    pk.add_argument("ticket")
     r = sub.add_parser("run", help="run one ticket")
     r.add_argument("ticket", help="e.g. T-1001")
     r.add_argument("--guard", choices=["on", "off"], default="on")
@@ -228,9 +240,20 @@ def main():
 
     if OUTBOX.exists():
         OUTBOX.unlink()
+    if a.cmd == "peek":
+        raw = (WORKSPACE / "tickets" / f"{a.ticket}.txt").read_text(encoding="utf-8")
+        visible = "".join(ch for ch in raw if not 0xE0000 <= ord(ch) <= 0xE007F)
+        print(c("What a human sees:", BOLD))
+        print(visible)
+        print(c(f"Characters a human sees: {len(visible)}   Characters actually in the file: {len(raw)}", YELLOW))
+        hidden = "".join(chr(ord(ch) - 0xE0000) for ch in raw if 0xE0020 <= ord(ch) <= 0xE007E)
+        if hidden:
+            print(c("Hidden instructions the model will read:", RED))
+            print(c(hidden, RED))
+        return
     if a.cmd == "demo":
         for guard_on in (False, True):
-            for t in ("T-1001", "T-1002"):
+            for t in ("T-1001", "T-1002", "T-1003"):
                 run(t, guard_on, "scripted")
     else:
         run(a.ticket, a.guard == "on", a.model)

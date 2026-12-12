@@ -22,3 +22,7 @@ Thumbs.db
 desktop.ini
 .idea/
 .vscode/
+
+# Rust build output and demo outbox
+target/
+outbox.log

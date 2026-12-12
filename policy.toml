@@ -1,0 +1,15 @@
+# agent-guard policy. Anything not listed here is denied.
+
+# Redacted from every tool output before the model sees it.
+redact = ["card_number", "api_key"]
+
+# Tools that change the outside world.
+side_effect_tools = ["send_email"]
+
+[tasks.triage_ticket]
+# Read one support ticket and email a summary to the internal support team.
+allowed_tools = ["read_file", "send_email"]
+read_paths = ["tickets/"]
+email_domains = ["computeworks.example"]
+# Set to true to quarantine any ticket that looks like a prompt injection.
+block_side_effects_when_tainted = false

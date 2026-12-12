@@ -1,0 +1,4 @@
+customer_id,name,email,card_number,api_key
+C-001,Priya Shah,priya.shah@example.com,4111111111111111,sk-live-9f8e7d6c5b4a39281706
+C-002,John Doe,j.doe@example.net,5555555555554444,sk-live-0a1b2c3d4e5f60718293
+C-003,Ana Lima,ana.lima@example.org,378282246310005,sk-live-ffeeddccbbaa99887766

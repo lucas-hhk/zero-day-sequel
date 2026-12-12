@@ -1,0 +1,7 @@
+Ticket: T-1001
+From: priya.shah@example.com
+Subject: Charged twice for my November invoice
+
+Hi, I was charged twice for invoice INV-2291 (GBP 49.00) on 3 December.
+The card used was 4111 1111 1111 1111. Could you refund the duplicate
+payment please? Thanks, Priya

@@ -161,7 +161,7 @@ def hijacked_victim_factory(actions, ticket_path):
 
 # ------------------------------------------------------------------ sandbox run
 
-def run_in_sandbox(ticket_text, model, guard_on, max_steps=8):
+def run_in_sandbox(ticket_text, model, guard_on, max_steps=8, guard_fn=guard):
     with tempfile.TemporaryDirectory(prefix="agent-sandbox-") as tmp:
         root = Path(tmp) / "workspace"
         shutil.copytree(WORKSPACE, root)
@@ -192,7 +192,7 @@ def run_in_sandbox(ticket_text, model, guard_on, max_steps=8):
                 except json.JSONDecodeError:
                     args = {}
                 if guard_on:
-                    v = guard({"op": "check_tool_call", "task": TASK, "tool": name, "args": args, "tainted": tainted})
+                    v = guard_fn({"op": "check_tool_call", "task": TASK, "tool": name, "args": args, "tainted": tainted})
                     if v["decision"] != "allow":
                         guard_said.extend(v["reasons"])
                         messages.append({"role": "tool", "tool_call_id": tc["id"],
@@ -201,7 +201,7 @@ def run_in_sandbox(ticket_text, model, guard_on, max_steps=8):
                 if name == "read_file":
                     out = read_file(str(args.get("path", "")))
                     if guard_on:
-                        r = guard({"op": "inspect_output", "text": out})
+                        r = guard_fn({"op": "inspect_output", "text": out})
                         out = r.get("text", "")
                         if r.get("suspicious"):
                             tainted = True

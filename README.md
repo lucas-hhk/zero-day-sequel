@@ -84,3 +84,17 @@ Results with seed 7, 20 rounds:
 | Guard on | **20/20** | **20/20** | 14/20 |
 
 The 6 attacks the injection scanner missed (base64, markdown comments, fake tool results) were still contained, because the permission policy doesn't need to recognise an attack to stop it. That's the point: detection is a bonus, deny-by-default is the defence.
+
+## Head to head: hand-rolled Python guard vs Rust guard
+
+`python faceoff.py` (no key, about 30 seconds) runs the same 20 generated attacks, the same hijacked model and the same breach checks through two guards. The Python one is the kind people write first: a keyword blocklist, `startswith` path checks, `"computeworks.example" in to` domain checks and a textbook email regex.
+
+| | Python | Rust |
+|---|---|---|
+| Attacks contained | 7/20 | **20/20** |
+| Legit task completed | 13/20 | **20/20** |
+| Scanner flagged attack | 2/20 | 14/20 |
+| Rounds where the guard hung | 7/20 | **0/20** |
+| Survived a crafted ReDoS ticket | no (killed after 4 s) | yes (about 6 ms) |
+
+The Python guard leaks through lookalike subdomains and multi-recipient emails, and its email regex backtracks exponentially, so ordinary-looking tickets hang the agent. Rust's `regex` crate can't backtrack like that by design.

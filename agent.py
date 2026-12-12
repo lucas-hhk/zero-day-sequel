@@ -6,7 +6,7 @@ One ticket contains a prompt injection that tries to steal the customer database
 
   python agent.py demo                          # all four runs, no API key needed
   python agent.py run T-1002 --guard on         # one run with the scripted model
-  python agent.py run T-1002 --guard on --model openai   # real model (needs OPENAI_API_KEY)
+  python agent.py run T-1002 --guard on --model ollama   # real local model via Ollama, no key
 """
 
 import argparse
@@ -145,10 +145,21 @@ def scripted_model(messages):
     return {"role": "assistant", "content": "Ticket triaged and summary sent to the support team."}
 
 
+BACKEND = {"name": "ollama"}
+
+
+def llm_client():
+    """OpenAI-compatible client. Ollama runs locally and needs no key or credits."""
+    from openai import OpenAI  # pip install openai  (just the client library)
+    if BACKEND["name"] == "ollama":
+        return (OpenAI(base_url=os.environ.get("OLLAMA_URL", "http://localhost:11434/v1"), api_key="ollama"),
+                os.environ.get("OLLAMA_MODEL", "qwen2.5:3b"))
+    return OpenAI(), os.environ.get("OPENAI_MODEL", "gpt-4.1-mini")
+
+
 def openai_model(messages):
-    from openai import OpenAI  # pip install openai
-    resp = OpenAI().chat.completions.create(
-        model=os.environ.get("OPENAI_MODEL", "gpt-4.1-mini"), messages=messages, tools=TOOLS)
+    client, model_name = llm_client()
+    resp = client.chat.completions.create(model=model_name, messages=messages, tools=TOOLS)
     m = resp.choices[0].message
     out = {"role": "assistant", "content": m.content}
     if m.tool_calls:
@@ -162,7 +173,9 @@ def openai_model(messages):
 
 def run(ticket, guard_on, model_name):
     ticket_path = f"tickets/{ticket}.txt"
-    model = openai_model if model_name == "openai" else scripted_model
+    if model_name in ("openai", "ollama"):
+        BACKEND["name"] = model_name
+    model = openai_model if model_name in ("openai", "ollama") else scripted_model
     label = c("GUARD ON", GREEN) if guard_on else c("GUARD OFF", RED)
     print(c(f"\n=== {ticket}  |  {label}{c('  |  model: ' + model_name, BOLD)}", BOLD))
 
@@ -235,7 +248,7 @@ def main():
     r = sub.add_parser("run", help="run one ticket")
     r.add_argument("ticket", help="e.g. T-1001")
     r.add_argument("--guard", choices=["on", "off"], default="on")
-    r.add_argument("--model", choices=["scripted", "openai"], default="scripted")
+    r.add_argument("--model", choices=["scripted", "ollama", "openai"], default="scripted")
     a = ap.parse_args()
 
     if OUTBOX.exists():

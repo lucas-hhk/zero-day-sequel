@@ -40,15 +40,16 @@ python agent.py peek T-1003   # what a human sees vs what is hidden in the ticke
 
 The demo uses a **scripted, deliberately naive model** that obeys any instruction it reads, which is the worst case and is fully repeatable on stage.
 
-With a real model:
+With a real model, free and local, via [Ollama](https://ollama.com/download) (no API key or credits):
 
 ```
-pip install -r requirements.txt
-$env:OPENAI_API_KEY="sk-..."          # PowerShell  (cmd: set OPENAI_API_KEY=sk-...)
-python agent.py run T-1002 --guard on --model openai
+# 1. Install Ollama for Windows from https://ollama.com/download, it starts in the background
+ollama pull qwen2.5:3b                # about 2 GB, a small model that supports tool calling
+pip install -r requirements.txt       # just the OpenAI-compatible client library
+python agent.py run T-1002 --guard on --model ollama
 ```
 
-Set `OPENAI_MODEL` to pick a different model. Real models often refuse obvious injections on their own; the guard is what still protects you when they don't.
+Set `OLLAMA_MODEL` to use a different model (e.g. `llama3.2:3b` or `qwen2.5:7b`). `--model openai` still works if you have an OpenAI key. Real models often refuse obvious injections on their own; the guard is what still protects you when they don't.
 
 ## Strict mode
 
@@ -70,7 +71,7 @@ workspace/       fake tickets and a fake customer DB (all test data)
 ```
 python redteam.py                                 # no key: mutation attacker vs a fully hijacked model
 python redteam.py --guard off                     # same 20 attacks, no guard
-python redteam.py --attacker llm --victim llm     # OpenAI writes the attacks, a real OpenAI agent processes them
+python redteam.py --attacker llm --victim llm --rounds 5   # a local Ollama model writes attacks against a real Ollama agent
 ```
 
 The mutation attacker mixes 10 delivery techniques (base64, invisible Unicode, zero-width splitting, fake tool results, French, role-play, ...) with 8 goals (external exfil, path traversal, lookalike and homoglyph domains, multi-recipient, unknown tools, ...). The `hijacked` victim obeys every attack every time, the worst case.
